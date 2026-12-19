@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tally · Options trading terminal</title>
+<meta name="claude:search" content="Browser-based options trading terminal with a simulated NIFTY option chain, strategy builder with payoff curves, SMA crossover backtester, and paper order book with mark-to-market P&L. Works on laptop and Android.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+:root{--paper:#EFEBE2;--card:#F7F4EE;--ink:#1B1A17;--mute:#77716A;--rule:#D5CEC1;--gain:#2F6B4F;--loss:#9A3B24;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.4 'IBM Plex Sans',system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 16px;padding:12px 16px;border-bottom:1px solid var(--ink)}
+h1{font:700 26px/1 Newsreader,Georgia,serif;margin:0;letter-spacing:-.01em}
+h2{font:600 17px Newsreader,Georgia,serif;margin:14px 0 6px}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.g{color:var(--gain)}.l{color:var(--loss)}
+.note{color:var(--mute);font-size:12px;margin:6px 0}
+nav{display:flex;gap:2px;padding:0 12px;overflow-x:auto;border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--paper);z-index:2}
+nav button{font:inherit;background:none;border:0;border-bottom:2px solid transparent;padding:10px 10px;color:var(--mute);cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--ink);border-color:var(--ink)}
+main{padding:12px 16px 40px;max-width:1100px;margin:auto}
+.tab{display:none}.tab.on{display:block}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 6px;text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-weight:600;color:var(--mute);font-size:12px}
+td:first-child,th:first-child{text-align:left}
+tr.atm td{background:var(--card)}
+button{font:inherit;cursor:pointer}
+.act{padding:5px 9px;border:1px solid var(--ink);background:transparent;color:var(--ink)}
+.act.pri{background:var(--ink);color:var(--paper)}
+.act:hover{background:var(--card)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+input,select{font:inherit;padding:5px;background:var(--card);border:1px solid var(--rule);color:var(--ink);width:78px}
+.grid{display:grid;grid-template-columns:1fr;gap:18px}
+@media(min-width:820px){.grid{grid-template-columns:1.1fr .9fr}}
+canvas{width:100%;height:240px;display:block;background:var(--card);border:1px solid var(--rule)}
+.stat{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--rule)}
+.stat span:first-child{color:var(--mute)}
+#msg{min-height:20px;font-size:13px;margin:6px 0}
+:focus-visible{outline:2px solid var(--loss);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tally</h1>
+  <div class="mono" id="hdr" style="font-size:13px"></div>
+</header>
+<div class="row" style="padding:8px 16px 0">
+  <input id="tok" type="password" autocomplete="off" placeholder="Upstox access token" aria-label="Upstox access token" style="width:240px">
+  <button class="act" id="conn">Connect live data</button>
+  <button class="act" id="disc">Use simulation</button>
+  <span class="note" id="ls">Simulated data. Orders are paper only.</span>
+</div>
+<nav>
+  <button data-t="chain" class="on">Option chain</button>
+  <button data-t="strat">Strategy and payoff</button>
+  <button data-t="bt">Backtest</button>
+  <button data-t="ord">Positions and orders</button>
+</nav>
+<main>
+  <div id="msg"></div>
+
+  <section id="chain" class="tab on">
+    <div class="note">Paper trading only. With live data connected, prices come from Upstox's option chain for the nearest NIFTY expiry. Otherwise they are simulated with Black-Scholes at 15% IV, and one day of decay passes every 10 minutes.</div>
+    <div class="wrap"><table id="ct"></table></div>
+  </section>
+
+  <section id="strat" class="tab">
+    <div class="grid">
+      <div>
+        <h2>Presets</h2>
+        <div class="row">
+          <button class="act" data-p="long straddle">Long straddle</button>
+          <button class="act" data-p="short strangle">Short strangle</button>
+          <button class="act" data-p="iron condor">Iron condor</button>
+          <button class="act" data-p="bull call">Bull call spread</button>
+        </div>
+        <h2>Legs</h2>
+        <div class="wrap"><table id="lt"></table></div>
+        <div class="row">
+          <select id="fs"><option value="B">Buy</option><option value="S">Sell</option></select>
+          <select id="ft"><option value="C">CE</option><option value="P">PE</option></select>
+          <input id="fk" type="number" step="50" value="24000" aria-label="Strike">
+          <input id="fl" type="number" min="1" value="1" aria-label="Lots">
+          <button class="act" id="add">Add leg</button>
+        </div>
+        <div class="row"><button class="act pri" id="send">Send all legs to paper</button><button class="act" id="clr">Clear</button></div>
+        <h2>Summary</h2>
+        <div id="ss"></div>
+      </div>
+      <div>
+        <h2>Payoff at expiry</h2>
+        <canvas id="pc" aria-label="Payoff chart"></canvas>
+        <div class="note">Solid line: P&amp;L at expiry. Dashed line: P&amp;L today, given the current time to expiry. Spot is shown along the bottom range.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="bt" class="tab">
+    <div class="note">Runs a long or short SMA crossover on a fresh simulated daily series. Positions flip at the close. Each switch costs 2 points per lot.</div>
+    <div class="row">
+      <label>Fast SMA <input id="bf" type="number" value="9" min="2"></label>
+      <label>Slow SMA <input id="bsl" type="number" value="21" min="3"></label>
+      <label>Lots <input id="bl" type="number" value="1" min="1"></label>
+      <label>Bars <input id="bn" type="number" value="500" min="60" max="3000"></label>
+      <button class="act pri" id="run">Run backtest</button>
+    </div>
+    <canvas id="bc" aria-label="Equity curve"></canvas>
+    <div class="note">Solid: strategy equity. Dashed: buy and hold on the same bars.</div>
+    <div id="bs"></div>
+  </section>
+
+  <section id="ord" class="tab">
+    <div class="row"><span class="mono" id="mt"></span><button class="act" id="reset">Reset book</button></div>
+    <h2>Positions</h2>
+    <div class="wrap"><table id="pt"></table></div>
+    <h2>Order blotter</h2>
+    <div class="wrap"><table id="ot"></table></div>
+  </section>
+</main>
+
+<script>
+const $=i=>document.getElementById(i);
+const LOT=50,R=.06,IV=.15;
+let S=24000,tick=0,A=0,legs=[],orders=[],pos={};
+try{orders=JSON.parse(localStorage.getItem('tally.orders')||'[]')}catch(e){}
+
+const money=n=>(n<0?'−':'')+'₹'+Math.abs(n).toLocaleString('en-IN',{maximumFractionDigits:0});
+const cls=v=>v<0?'l':'g';
+const gauss=()=>{let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+function N(x){const t=1/(1+.2316419*Math.abs(x)),d=.3989423*Math.exp(-x*x/2);const p=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
+function bs(s,k,T,r,v,t){if(T<=0)return Math.max(0,t=='C'?s-k:k-s);const sq=v*Math.sqrt(T),d1=(Math.log(s/k)+(r+v*v/2)*T)/sq,d2=d1-sq;return t=='C'?s*N(d1)-k*Math.exp(-r*T)*N(d2):k*Math.exp(-r*T)*N(-d2)-s*N(-d1)}
+const days=()=>live&&liveExp?Math.max(.05,(liveExp-Date.now())/864e5):Math.max(.05,5-tick/600);
+const px=(k,t,s=S)=>{const v=live&&liveMap[k]?Number(liveMap[k][t]):NaN;return v>0?v:Math.max(.05,Math.round(bs(s,k,days()/365,R,IV,t)*20)/20)};
+
+function applyOrder(p,dq,f){
+  if(p.q===0||Math.sign(p.q)===Math.sign(dq)){const nq=p.q+dq;p.avg=(p.avg*p.q+f*dq)/nq;p.q=nq}
+  else{const c=Math.min(Math.abs(dq),Math.abs(p.q));p.r+=(f-p.avg)*c*Math.sign(p.q);const rem=p.q+dq;
+    if(rem===0){p.q=0;p.avg=0}else if(Math.sign(rem)===Math.sign(p.q)){p.q=rem}else{p.q=rem;p.avg=f}}
+}
+function save(){try{localStorage.setItem('tally.orders',JSON.stringify(orders))}catch(e){}}
+function rebuild(){pos={};[...orders].reverse().forEach(o=>{const key=o.t+o.k;pos[key]=pos[key]||{t:o.t,k:o.k,q:0,avg:0,r:0};applyOrder(pos[key],o.s*o.l,o.p)});save()}
+function mtm(){let u=0,r=0;Object.values(pos).forEach(p=>{if(p.q)u+=(px(p.k,p.t)-p.avg)*p.q*LOT;r+=p.r*LOT});return{u,r,tot:u+r}}
+function msg(t){$('msg').textContent=t}
+
+function place(t,k,s,l){
+  const f=Math.max(.05,px(k,t)+s*.5);
+  orders.unshift({ts:new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'}),t,k,s,l,p:+f.toFixed(2)});
+  orders=orders.slice(0,300);rebuild();
+  msg(`${s>0?'Bought':'Sold'} ${l} lot${l>1?'s':''} ${k} ${t=='C'?'CE':'PE'} at ${f.toFixed(2)} (paper)`);
+  renderOrders();
+}
+
+function buildChain(){
+  A=Math.round(S/50)*50;
+  let h='<thead><tr><th>CE</th><th></th><th></th><th>Strike</th><th></th><th></th><th>PE</th></tr></thead><tbody>';
+  for(let i=-10;i<=10;i++){const k=A+i*50;
+    h+=`<tr class="${i?'':'atm'}"><td class="mono" id="c${k}"></td>
+<td><button class="act" data-t="C" data-k="${k}" data-s="1">Buy</button></td>
+<td><button class="act" data-t="C" data-k="${k}" data-s="-1">Sell</button></td>
+<td class="mono"><b>${k}</b></td>
+<td><button class="act" data-t="P" data-k="${k}" data-s="1">Buy</button></td>
+<td><button class="act" data-t="P" data-k="${k}" data-s="-1">Sell</button></td>
+<td class="mono" id="p${k}"></td></tr>`}
+  $('ct').innerHTML=h+'</tbody>';
+}
+function updateChain(){for(let i=-10;i<=10;i++){const k=A+i*50;$('c'+k).textContent=px(k,'C').toFixed(2);$('p'+k).textContent=px(k,'P').toFixed(2)}}
+
+function preset(n){
+  const a=A,m={
+    'long straddle':[['C',1,a,1],['P',1,a,1]],
+    'short strangle':[['C',-1,a+100,1],['P',-1,a-100,1]],
+    'iron condor':[['P',1,a-200,1],['P',-1,a-100,1],['C',-1,a+100,1],['C',1,a+200,1]],
+    'bull call':[['C',1,a,1],['C',-1,a+100,1]]};
+  legs=m[n].map(([t,s,k,l])=>({t,s,k,l,p:px(k,t)}));renderLegs();
+}
+function renderLegs(){
+  let h='<thead><tr><th>Side</th><th>Type</th><th>Strike</th><th>Lots</th><th>Entry</th><th></th></tr></thead><tbody>';
+  legs.forEach((g,i)=>{h+=`<tr><td class="${cls(g.s)}">${g.s>0?'Buy':'Sell'}</td><td>${g.t=='C'?'CE':'PE'}</td><td class="mono">${g.k}</td><td class="mono">${g.l}</td><td class="mono">${g.p.toFixed(2)}</td><td><button class="act" data-r="${i}">Remove</button></td></tr>`});
+  if(!legs.length)h+='<tr><td colspan="6" class="note">No legs yet. Pick a preset or add one below.</td></tr>';
+  $('lt').innerHTML=h+'</tbody>';renderStats();
+}
+const pay=(x,f)=>legs.reduce((a,g)=>a+g.s*g.l*LOT*(f(x,g)-g.p),0);
+const expF=(x,g)=>g.t=='C'?Math.max(0,x-g.k):Math.max(0,g.k-x);
+const todF=(x,g)=>bs(x,g.k,days()/365,R,IV,g.t);
+function grid(){const xs=[];for(let x=A*.9;x<=A*1.1;x+=10)xs.push(x);return xs}
+function renderStats(){
+  const xs=grid(),e=xs.map(x=>pay(x,expF));
+  if(!legs.length){$('ss').innerHTML='<div class="note">Add legs to see payoff.</div>';plot('pc',xs,[]);return}
+  const prem=-legs.reduce((a,g)=>a+g.s*g.l*LOT*g.p,0);
+  const mx=Math.max(...e),mn=Math.min(...e),openMax=e[0]===mx||e[e.length-1]===mx,openMin=e[0]===mn||e[e.length-1]===mn;
+  const be=[];for(let i=1;i<e.length;i++)if(Math.sign(e[i-1])!==Math.sign(e[i])&&e[i]!==0){be.push(Math.round(xs[i-1]+(-e[i-1])*(xs[i]-xs[i-1])/(e[i]-e[i-1])))}
+  const row=(a,b,c='')=>`<div class="stat"><span>${a}</span><span class="mono ${c}">${b}</span></div>`;
+  $('ss').innerHTML=
+    row('Net premium',(prem>=0?'Credit ':'Debit ')+money(Math.abs(prem)),cls(prem))+
+    row('Max profit at expiry',openMax?'Open-ended':money(mx),'g')+
+    row('Max loss at expiry',openMin?'Open-ended':money(mn),'l')+
+    row('Breakevens',be.length?be.join(' / '):'None in range')+
+    row('P&L today at spot',money(pay(S,todF)),cls(pay(S,todF)));
+  plot('pc',xs,[{ys:e,c:'#1B1A17'},{ys:xs.map(x=>pay(x,todF)),c:'#9A3B24',d:1}]);
+}
+
+function plot(id,xs,series){
+  const cv=$(id),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;
+  const dpr=window.devicePixelRatio||1;cv.width=w*dpr;cv.height=h*dpr;
+  const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+  if(!series.length||!xs.length)return;
+  let lo=Infinity,hi=-Infinity;series.forEach(s=>s.ys.forEach(y=>{lo=Math.min(lo,y);hi=Math.max(hi,y)}));
+  if(lo===hi){lo--;hi++}
+  const pd=10,X=x=>pd+(x-xs[0])/((xs[xs.length-1]-xs[0])||1)*(w-2*pd),Y=y=>h-pd-(y-lo)/(hi-lo)*(h-2*pd);
+  if(lo<0&&hi>0){c.strokeStyle='#77716A';c.beginPath();c.moveTo(0,Y(0));c.lineTo(w,Y(0));c.stroke()}
+  series.forEach(s=>{c.strokeStyle=s.c;c.lineWidth=2;c.setLineDash(s.d?[5,4]:[]);c.beginPath();
+    s.ys.forEach((y,i)=>i?c.lineTo(X(xs[i]),Y(y)):c.moveTo(X(xs[i]),Y(y)));c.stroke()});
+  c.setLineDash([]);c.fillStyle='#77716A';c.font='11px IBM Plex Mono,monospace';
+  c.fillText(money(hi),pd,12);c.fillText(money(lo),pd,h-3);
+}
+
+const sma=(a,len,i)=>{let s=0;for(let j=i-len+1;j<=i;j++)s+=a[j];return s/len};
+function runBT(){
+  const f=+$('bf').value,sl=+$('bsl').value,L=+$('bl').value,n=+$('bn').value;
+  if(!(f>=2&&sl>f&&n>sl+5)){$('bs').innerHTML='<div class="note">Fast must be at least 2 and below slow. Bars must exceed slow + 5.</div>';return}
+  const c=[24000];for(let i=1;i<n;i++)c.push(c[i-1]*Math.exp(.0004+.012*gauss()));
+  let p=0,cum=0,tp=0,eq=[],bh=[],trades=[];
+  for(let i=sl;i<n;i++){
+    const pnl=p*(c[i]-c[i-1])*LOT*L;cum+=pnl;tp+=pnl;
+    const np=sma(c,f,i)>sma(c,sl,i)?1:-1;
+    if(np!==p){const cost=2*LOT*L;cum-=cost;tp-=cost;if(p!==0)trades.push(tp);tp=0;p=np}
+    eq.push(cum);bh.push((c[i]-c[sl])*LOT*L);
+  }
+  if(p!==0)trades.push(tp);
+  let peak=0,dd=0;eq.forEach(v=>{peak=Math.max(peak,v);dd=Math.min(dd,v-peak)});
+  const wins=trades.filter(t=>t>0).length,wr=trades.length?wins/trades.length*100:0;
+  const row=(a,b,c='')=>`<div class="stat"><span>${a}</span><span class="mono ${c}">${b}</span></div>`;
+  $('bs').innerHTML=row('Strategy P&amp;L',money(cum),cls(cum))+row('Buy and hold P&amp;L',money(bh[bh.length-1]),cls(bh[bh.length-1]))+
+    row('Max drawdown',money(dd),'l')+row('Trades (flips)',trades.length)+row('Win rate',wr.toFixed(0)+'%');
+  plot('bc',eq.map((_,i)=>i),[{ys:eq,c:'#1B1A17'},{ys:bh,c:'#77716A',d:1}]);
+}
+
+function mtmRows(){
+  return Object.values(pos).filter(p=>p.q||p.r).map(p=>{const l=px(p.k,p.t),u=p.q?(l-p.avg)*p.q*LOT:0;
+    return `<tr><td>${p.k} ${p.t=='C'?'CE':'PE'}</td><td class="mono ${cls(p.q)}">${p.q}</td><td class="mono">${p.q?p.avg.toFixed(2):'–'}</td><td class="mono">${l.toFixed(2)}</td><td class="mono ${cls(u)}">${money(u)}</td><td class="mono ${cls(p.r)}">${money(p.r*LOT)}</td></tr>`}).join('');
+}
+function renderOrders(){
+  const m=mtm();
+  $('mt').innerHTML=`MTM <b class="${cls(m.tot)}">${money(m.tot)}</b> · unrealised ${money(m.u)} · realised ${money(m.r)}`;
+  $('pt').innerHTML='<thead><tr><th>Contract</th><th>Net lots</th><th>Avg</th><th>LTP</th><th>Unrealised</th><th>Realised</th></tr></thead><tbody>'+(mtmRows()||'<tr><td colspan="6" class="note">No open positions.</td></tr>')+'</tbody>';
+  $('ot').innerHTML='<thead><tr><th>Time</th><th>Side</th><th>Contract</th><th>Lots</th><th>Price</th></tr></thead><tbody>'+
+    (orders.slice(0,50).map(o=>`<tr><td class="mono">${o.ts}</td><td class="${cls(o.s)}">${o.s>0?'Buy':'Sell'}</td><td>${o.k} ${o.t=='C'?'CE':'PE'}</td><td class="mono">${o.l}</td><td class="mono">${o.p.toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="5" class="note">No orders yet.</td></tr>')+'</tbody>';
+}
+function updateAll(){
+  const m=mtm();
+  $('hdr').innerHTML=`NIFTY ${S.toFixed(2)} / ATM ${A} / ${days().toFixed(2)} d left / MTM <span class="${cls(m.tot)}">${money(m.tot)}</span>`;
+  updateChain();renderStats();renderOrders();
+}
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.tab').forEach(s=>s.classList.toggle('on',s.id===b.dataset.t));
+  updateAll();
+});
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>preset(b.dataset.p));
+$('lt').onclick=e=>{const b=e.target.closest('[data-r]');if(b){legs.splice(+b.dataset.r,1);renderLegs()}};
+$('ct').onclick=e=>{const b=e.target.closest('button');if(b)place(b.dataset.t,+b.dataset.k,+b.dataset.s,1)};
+$('add').onclick=()=>{const k=+$('fk').value,l=Math.max(1,+$('fl').value||1),t=$('ft').value,s=$('fs').value=='B'?1:-1;
+  legs.push({t,s,k,l,p:px(k,t)});renderLegs()};
+$('send').onclick=()=>{if(!legs.length)return msg('Add legs before sending.');legs.forEach(g=>place(g.t,g.k,g.s,g.l));msg(`Sent ${legs.length} legs to paper.`)};
+$('clr').onclick=()=>{legs=[];renderLegs()};
+$('run').onclick=runBT;
+$('reset').onclick=()=>{orders=[];rebuild();msg('Order book cleared.');renderOrders()};
+
+/* Upstox live market data. Token lives in memory only: never saved to storage or to orders. */
+let TOK='',live=false,liveMap={},liveExp=null,exp='';
+const UND='NSE_INDEX|Nifty 50';
+const setLive=t=>{$('ls').textContent=t};
+const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+async function getJ(u){let r;try{r=await fetch(u.replace('https://api.upstox.com','http://127.0.0.1:8787/upstox'),{headers:{Authorization:'Bearer '+TOK,Accept:'application/json'}})}catch(e){throw new Error('relay not running. Start relay.py on this laptop, then connect again')}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.errors?.[0]?.message||('HTTP '+r.status));return j}
+async function pollChain(){
+  if(!live)return;
+  try{
+    const j=await getJ(`https://api.upstox.com/v2/option/chain?instrument_key=${encodeURIComponent(UND)}&expiry_date=${exp}`);
+    const m={};
+    (j.data||[]).forEach(r=>{m[r.strike_price]={C:r.call_options?.market_data?.ltp,P:r.put_options?.market_data?.ltp};
+      if(r.underlying_spot_price)S=r.underlying_spot_price});
+    liveMap=m;updateAll();setLive(`Live, expiry ${exp}, updated ${new Date().toLocaleTimeString('en-IN')}`);
+  }catch(e){setLive('Feed error: '+e.message)}
+}
+async function connect(){
+  TOK=$('tok').value.trim();$('tok').value='';
+  if(!TOK)return setLive('Paste your access token first.');
+  setLive('Connecting...');
+  try{
+    const j=await getJ('https://api.upstox.com/v2/option/contract?instrument_key='+encodeURIComponent(UND));
+    const ds=[...new Set((j.data||[]).map(c=>c.expiry))].filter(d=>d&&d>=today()).sort();
+    if(!ds.length)throw new Error('no upcoming expiry found');
+    exp=ds[0];liveExp=new Date(exp+'T10:00:00Z');live=true;
+    await pollChain();
+  }catch(e){live=false;TOK='';liveMap={};setLive('Not connected: '+e.message+'. Check the token. If it is correct, your browser may be blocking the request.');updateAll()}
+}
+$('conn').onclick=connect;
+$('disc').onclick=()=>{live=false;TOK='';liveMap={};setLive('Simulated data. Orders are paper only.');updateAll()};
+setInterval(pollChain,5000);
+
+buildChain();rebuild();preset('short strangle');updateAll();
+setInterval(()=>{if(!live)S*=1+.0006*gauss();tick++;if(Math.round(S/50)*50!==A)buildChain();updateAll()},1000);
+window.addEventListener('resize',updateAll);
+</script>
+</body>
+</html>
